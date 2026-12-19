@@ -22,7 +22,7 @@ const plans = {
 const sessions = new Map();
 let users = [];
 const cleanName = value => typeof value === "string" && /^[A-Za-z0-9_.-]{3,24}$/.test(value);
-const validPassword = value => typeof value === "string" && value.length >= 8 && value.length <= 64;
+const validPassword = value => typeof value === "string" && /^[A-Za-z0-9._-]{6,16}$/.test(value);
 const safeUser = user => ({ username: user.username, plan: user.plan, role: user.role, createdAt: user.createdAt });
 async function saveUsers() { await mkdir(dataDir, { recursive: true }); await writeFile(usersFile, JSON.stringify(users, null, 2), { mode: 0o600 }); }
 async function hashPassword(password, salt = randomBytes(16).toString("hex")) {
@@ -62,7 +62,7 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, service: "WECIDE AI",
 app.get("/api/plans", (_req, res) => res.json({ plans, ownerContact: "ormorsjorh@gmail.com" }));
 app.post("/api/register", async (req, res) => {
   const { username, password } = req.body || {};
-  if (!cleanName(username) || !validPassword(password)) return res.status(400).json({ error: "Логин: 3–24 символа (буквы, цифры, _, ., -). Пароль: 8–64 символа." });
+  if (!cleanName(username) || !validPassword(password)) return res.status(400).json({ error: "Логин: 3–24 символа (буквы, цифры, _, ., -). Пароль: 6–16 символов (латинские буквы, цифры, точка, дефис, подчёркивание)." });
   if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) return res.status(409).json({ error: "Такой логин уже занят." });
   const credentials = await hashPassword(password);
   const user = { username, ...credentials, plan: "Free", role: "user", createdAt: new Date().toISOString() };
@@ -87,7 +87,7 @@ app.post("/api/admin/admins", auth, ownerOnly, async (req, res) => {
   const target = users.find(u => u.username.toLowerCase() === String(username || "").toLowerCase());
   if (!target) return res.status(404).json({ error: "Аккаунт не найден." });
   if (target.role === "owner") return res.status(400).json({ error: "Нельзя изменить главного Owner." });
-  target.role = enabled === true ? "admin" : "user"; await saveUsers();
+  target.role = enabled === true ? "admin" : "user"; target.plan = enabled === true ? "Owner" : "Free"; await saveUsers();
   res.json({ user: safeUser(target) });
 });
 app.post("/api/chat", auth, async (req, res) => {
@@ -98,6 +98,14 @@ app.post("/api/chat", auth, async (req, res) => {
     if (!item || !["user", "assistant"].includes(item.role) || typeof item.content !== "string" || !item.content.trim() || item.content.length > 8000) return res.status(400).json({ error: "Invalid message." });
     safeMessages.push({ role: item.role, content: item.content });
   }
+  const latestUserText = safeMessages.filter(m => m.role === "user").at(-1)?.content || "";
+  const asksToCreate = /\\b(create|build|make|generate|сделай|создай|собери|напиши|разработай)\\b/i.test(latestUserText);
+  const wantsApk = /\\.apk\\b|\\b(apk|android application|android app|андроид-приложени|apk-файл)\\b/i.test(latestUserText);
+  const wantsMinecraftMod = /\\b(minecraft|майнкрафт)\\b/i.test(latestUserText) && /\\b(mod|мод|addon|аддон|behavior pack)\\b/i.test(latestUserText);
+  const wantsExe = /\\.exe\\b|\\b(exe|windows application|windows app|виндовс-приложени)\\b/i.test(latestUserText);
+  if (asksToCreate && wantsApk && req.user.plan !== "Owner") return res.status(403).json({ error: "Создание APK недоступно на тарифах Free, Pro и Maks." });
+  if (asksToCreate && req.user.plan === "Free" && !wantsExe) return res.status(403).json({ error: "Тариф Free позволяет создавать только .exe-проекты. Для модов Minecraft нужен Pro." });
+  if (asksToCreate && req.user.plan === "Pro" && !wantsExe && !wantsMinecraftMod) return res.status(403).json({ error: "Тариф Pro позволяет создавать .exe и моды Minecraft. Для остальных проектов нужен Maks." });
   const { AI_API_KEY, AI_BASE_URL, AI_MODEL } = process.env;
   if (!AI_API_KEY || !AI_MODEL) return res.status(503).json({ error: "AI provider is not configured. Set AI_API_KEY and AI_MODEL on the server." });
   const controller = new AbortController();
