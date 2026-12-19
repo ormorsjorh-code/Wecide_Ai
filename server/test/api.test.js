@@ -8,7 +8,7 @@ let server;
 
 test("WECIDE AI API validates requests and reports configuration", async (t) => {
   server = spawn(process.execPath, ["index.js"], {
-    cwd: new URL(".", import.meta.url),
+    cwd: new URL("../", import.meta.url),
     env: { ...process.env, PORT: String(port), AI_API_KEY: "", AI_MODEL: "" },
     stdio: "ignore"
   });
