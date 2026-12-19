@@ -33,7 +33,7 @@ app.post("/api/chat", async (req, res) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
   try {
-    const base = (AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, "");
+    const base = (AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
     const upstream = await fetch(base + "/chat/completions", {
       method: "POST", signal: controller.signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${AI_API_KEY}` },
